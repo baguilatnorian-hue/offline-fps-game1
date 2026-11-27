@@ -1,0 +1,410 @@
+import * as THREE from 'three';
+import './style.css';
+
+// 3D SCENE
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x91a4ae);
+scene.fog = new THREE.Fog(0x91a4ae, 35, 100);
+
+// CAMERA
+const camera = new THREE.PerspectiveCamera(
+  75,
+  window.innerWidth / window.innerHeight,
+  0.1,
+  200
+);
+
+camera.position.set(0, 1.7, 35);
+camera.rotation.order = 'YXZ';
+scene.add(camera);
+
+// RENDERER - MOBILE OPTIMIZED
+const renderer = new THREE.WebGLRenderer({
+  antialias: true,
+  powerPreference: 'high-performance'
+});
+
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = false;
+
+document.querySelector('#game').appendChild(renderer.domElement);
+
+// LIGHTING
+const ambient = new THREE.HemisphereLight(
+  0xffffff,
+  0x46505b,
+  2
+);
+scene.add(ambient);
+
+const sunlight = new THREE.DirectionalLight(0xffffff, 2);
+sunlight.position.set(-20, 35, 15);
+scene.add(sunlight);
+
+// BOX FUNCTION
+function createBox(x, y, z, width, height, depth, color) {
+  const geometry = new THREE.BoxGeometry(width, height, depth);
+
+  const material = new THREE.MeshStandardMaterial({
+    color,
+    roughness: 0.9
+  });
+
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(x, y, z);
+
+  scene.add(mesh);
+  return mesh;
+}
+
+// GROUND
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(100, 100),
+  new THREE.MeshStandardMaterial({
+    color: 0x555d60,
+    roughness: 1
+  })
+);
+
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+
+// GRID
+const grid = new THREE.GridHelper(
+  100, 50, 0x89918d, 0x737b77
+);
+
+grid.position.y = 0.02;
+scene.add(grid);
+
+// BOUNDARY WALLS
+createBox(0, 4, -50, 100, 8, 2, 0x39454c);
+createBox(0, 4, 50, 100, 8, 2, 0x39454c);
+createBox(-50, 4, 0, 2, 8, 100, 0x39454c);
+createBox(50, 4, 0, 2, 8, 100, 0x39454c);
+
+// BUILDINGS
+function createBuilding(x, z, width, height, depth, color) {
+  createBox(x, height / 2, z, width, height, depth, color);
+
+  createBox(
+    x, height + 0.25, z,
+    width + 0.5, 0.5, depth + 0.5,
+    0x30383d
+  );
+
+  createBox(
+    x, 1.4, z + depth / 2 + 0.02,
+    1.8, 2.8, 0.12,
+    0x22282b
+  );
+
+  createBox(
+    x - width / 4, height * 0.65, z + depth / 2 + 0.04,
+    1.5, 1, 0.1,
+    0x253947
+  );
+
+  createBox(
+    x + width / 4, height * 0.65, z + depth / 2 + 0.04,
+    1.5, 1, 0.1,
+    0x253947
+  );
+}
+
+createBuilding(-22, -18, 15, 9, 13, 0x777b75);
+createBuilding(22, -18, 15, 9, 13, 0x777b75);
+createBuilding(-22, 18, 15, 8, 13, 0x625f58);
+createBuilding(22, 18, 15, 8, 13, 0x625f58);
+
+// CENTRAL COVER
+createBox(0, 1.2, -12, 12, 2.4, 2, 0x68716d);
+createBox(-12, 1, 0, 3, 2, 8, 0x5b645f);
+createBox(12, 1, 0, 3, 2, 8, 0x5b645f);
+
+// CRATES
+const cratePositions = [
+  [-7, 10], [7, 10],
+  [-15, -8], [15, -8],
+  [-7, -25], [7, -25],
+  [-30, 2], [30, 2],
+  [-30, 30], [30, 30]
+];
+
+cratePositions.forEach(([x, z], index) => {
+  const size = index % 2 === 0 ? 2.5 : 3.5;
+
+  createBox(
+    x, size / 2, z,
+    size, size, size,
+    0x826b4f
+  );
+});
+
+// BARRELS
+function createBarrel(x, z) {
+  const barrel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.65, 0.65, 1.7, 12),
+    new THREE.MeshStandardMaterial({ color: 0x394f4b })
+  );
+
+  barrel.position.set(x, 0.85, z);
+  scene.add(barrel);
+}
+
+createBarrel(-18, 5);
+createBarrel(18, 5);
+createBarrel(-34, -12);
+createBarrel(34, -12);
+
+// SIMPLE RIFLE MODEL
+const gun = new THREE.Group();
+
+const gunBody = new THREE.Mesh(
+  new THREE.BoxGeometry(0.18, 0.16, 0.55),
+  new THREE.MeshStandardMaterial({ color: 0x20282b })
+);
+
+gunBody.position.set(0.32, -0.25, -0.58);
+gun.add(gunBody);
+
+const barrel = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.035, 0.035, 0.6, 10),
+  new THREE.MeshStandardMaterial({ color: 0x555e62 })
+);
+
+barrel.rotation.x = Math.PI / 2;
+barrel.position.set(0.32, -0.19, -0.99);
+gun.add(barrel);
+
+camera.add(gun);
+
+// PLAYER CONTROLS
+const keys = new Set();
+
+let yaw = 0;
+let pitch = 0;
+let locked = false;
+let playing = false;
+
+const touchMove = { x: 0, y: 0 };
+
+const isMobile =
+  window.matchMedia('(pointer: coarse)').matches ||
+  navigator.maxTouchPoints > 0;
+
+const movePad = document.querySelector('#movePad');
+const moveKnob = document.querySelector('#moveKnob');
+const lookZone = document.querySelector('#lookZone');
+
+// CAMERA LOOK
+function updateLook(dx, dy) {
+  yaw -= dx * 0.004;
+  pitch -= dy * 0.004;
+
+  pitch = THREE.MathUtils.clamp(
+    pitch,
+    -Math.PI / 2.2,
+    Math.PI / 2.2
+  );
+
+  camera.rotation.set(pitch, yaw, 0);
+}
+
+// START GAME
+document.querySelector('#startBtn').addEventListener('click', () => {
+  if (isMobile) {
+    playing = true;
+    document.body.classList.add('playing');
+    document.querySelector('#overlay').classList.add('hidden');
+    document.querySelector('#status').textContent = 'IN BATTLE';
+  } else {
+    renderer.domElement.requestPointerLock();
+  }
+});
+
+// DESKTOP POINTER LOCK
+document.addEventListener('pointerlockchange', () => {
+  locked = document.pointerLockElement === renderer.domElement;
+
+  if (!isMobile) {
+    playing = locked;
+
+    document.body.classList.toggle('playing', locked);
+    document.querySelector('#overlay').classList.toggle('hidden', locked);
+
+    document.querySelector('#status').textContent =
+      locked ? 'IN BATTLE' : 'PAUSED';
+  }
+});
+
+// DESKTOP MOUSE
+document.addEventListener('mousemove', event => {
+  if (!locked) return;
+
+  updateLook(
+    event.movementX,
+    event.movementY
+  );
+});
+
+// KEYBOARD
+document.addEventListener('keydown', event => {
+  keys.add(event.code);
+});
+
+document.addEventListener('keyup', event => {
+  keys.delete(event.code);
+});
+
+// MOBILE JOYSTICK
+let movePointerId = null;
+const maxStick = 48;
+
+function handleJoystick(event) {
+  const rect = movePad.getBoundingClientRect();
+
+  const centerX = rect.left + rect.width / 2;
+  const centerY = rect.top + rect.height / 2;
+
+  let dx = event.clientX - centerX;
+  let dy = event.clientY - centerY;
+
+  const distance = Math.hypot(dx, dy);
+  const scale = Math.min(1, maxStick / (distance || 1));
+
+  dx *= scale;
+  dy *= scale;
+
+  touchMove.x = dx / maxStick;
+  touchMove.y = -dy / maxStick;
+
+  moveKnob.style.transform =
+    `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+}
+
+movePad.addEventListener('pointerdown', event => {
+  event.preventDefault();
+
+  movePointerId = event.pointerId;
+  movePad.setPointerCapture(event.pointerId);
+
+  handleJoystick(event);
+});
+
+movePad.addEventListener('pointermove', event => {
+  if (event.pointerId !== movePointerId) return;
+
+  handleJoystick(event);
+});
+
+function resetJoystick(event) {
+  if (event.pointerId !== movePointerId) return;
+
+  movePointerId = null;
+  touchMove.x = 0;
+  touchMove.y = 0;
+
+  moveKnob.style.transform = 'translate(-50%, -50%)';
+}
+
+movePad.addEventListener('pointerup', resetJoystick);
+movePad.addEventListener('pointercancel', resetJoystick);
+
+// MOBILE CAMERA LOOK
+let lookPointerId = null;
+let lastLookX = 0;
+let lastLookY = 0;
+
+lookZone.addEventListener('pointerdown', event => {
+  event.preventDefault();
+
+  lookPointerId = event.pointerId;
+  lastLookX = event.clientX;
+  lastLookY = event.clientY;
+
+  lookZone.setPointerCapture(event.pointerId);
+});
+
+lookZone.addEventListener('pointermove', event => {
+  if (event.pointerId !== lookPointerId) return;
+
+  const dx = event.clientX - lastLookX;
+  const dy = event.clientY - lastLookY;
+
+  lastLookX = event.clientX;
+  lastLookY = event.clientY;
+
+  updateLook(dx, dy);
+});
+
+function stopLooking(event) {
+  if (event.pointerId !== lookPointerId) return;
+
+  lookPointerId = null;
+}
+
+lookZone.addEventListener('pointerup', stopLooking);
+lookZone.addEventListener('pointercancel', stopLooking);
+
+// GAME LOOP
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+
+  const delta = Math.min(clock.getDelta(), 0.05);
+
+  if (playing) {
+    const forward =
+      Number(keys.has('KeyW')) -
+      Number(keys.has('KeyS')) +
+      touchMove.y;
+
+    const strafe =
+      Number(keys.has('KeyD')) -
+      Number(keys.has('KeyA')) +
+      touchMove.x;
+
+    const sprint =
+      keys.has('ShiftLeft') ||
+      keys.has('ShiftRight');
+
+    const speed = sprint ? 15 : 9;
+
+    const length = Math.hypot(forward, strafe);
+
+    const f = length > 1 ? forward / length : forward;
+    const s = length > 1 ? strafe / length : strafe;
+
+    camera.position.x += (
+      Math.sin(yaw) * f + Math.cos(yaw) * s
+    ) * speed * delta;
+
+    camera.position.z += (
+      -Math.cos(yaw) * f + Math.sin(yaw) * s
+    ) * speed * delta;
+
+    camera.position.x = THREE.MathUtils.clamp(
+      camera.position.x, -46, 46
+    );
+
+    camera.position.z = THREE.MathUtils.clamp(
+      camera.position.z, -46, 46
+    );
+  }
+
+  renderer.render(scene, camera);
+}
+
+animate();
+
+// RESPONSIVE RESIZE
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});

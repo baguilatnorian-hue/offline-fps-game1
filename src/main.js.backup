@@ -1,0 +1,706 @@
+import * as THREE from 'three';
+import './style.css';
+
+// 3D SCENE
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x91a4ae);
+scene.fog = new THREE.Fog(0x91a4ae, 35, 100);
+
+// CAMERA
+const camera = new THREE.PerspectiveCamera(
+  75,
+  window.innerWidth / window.innerHeight,
+  0.1,
+  200
+);
+
+camera.position.set(0, 1.7, 35);
+camera.rotation.order = 'YXZ';
+scene.add(camera);
+
+// RENDERER - MOBILE OPTIMIZED
+const renderer = new THREE.WebGLRenderer({
+  antialias: true,
+  powerPreference: 'high-performance'
+});
+
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = false;
+
+document.querySelector('#game').appendChild(renderer.domElement);
+
+// LIGHTING
+const ambient = new THREE.HemisphereLight(
+  0xffffff,
+  0x46505b,
+  2
+);
+scene.add(ambient);
+
+const sunlight = new THREE.DirectionalLight(0xffffff, 2);
+sunlight.position.set(-20, 35, 15);
+scene.add(sunlight);
+
+// BOX FUNCTION
+function createBox(x, y, z, width, height, depth, color) {
+  const geometry = new THREE.BoxGeometry(width, height, depth);
+
+  const material = new THREE.MeshStandardMaterial({
+    color,
+    roughness: 0.9
+  });
+
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(x, y, z);
+
+  scene.add(mesh);
+  return mesh;
+}
+
+// GROUND
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(100, 100),
+  new THREE.MeshStandardMaterial({
+    color: 0x555d60,
+    roughness: 1
+  })
+);
+
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+
+// GRID
+const grid = new THREE.GridHelper(
+  100, 50, 0x89918d, 0x737b77
+);
+
+grid.position.y = 0.02;
+scene.add(grid);
+
+// BOUNDARY WALLS
+createBox(0, 4, -50, 100, 8, 2, 0x39454c);
+createBox(0, 4, 50, 100, 8, 2, 0x39454c);
+createBox(-50, 4, 0, 2, 8, 100, 0x39454c);
+createBox(50, 4, 0, 2, 8, 100, 0x39454c);
+
+// BUILDINGS
+function createBuilding(x, z, width, height, depth, color) {
+  createBox(x, height / 2, z, width, height, depth, color);
+
+  createBox(
+    x, height + 0.25, z,
+    width + 0.5, 0.5, depth + 0.5,
+    0x30383d
+  );
+
+  createBox(
+    x, 1.4, z + depth / 2 + 0.02,
+    1.8, 2.8, 0.12,
+    0x22282b
+  );
+
+  createBox(
+    x - width / 4, height * 0.65, z + depth / 2 + 0.04,
+    1.5, 1, 0.1,
+    0x253947
+  );
+
+  createBox(
+    x + width / 4, height * 0.65, z + depth / 2 + 0.04,
+    1.5, 1, 0.1,
+    0x253947
+  );
+}
+
+createBuilding(-22, -18, 15, 9, 13, 0x777b75);
+createBuilding(22, -18, 15, 9, 13, 0x777b75);
+createBuilding(-22, 18, 15, 8, 13, 0x625f58);
+createBuilding(22, 18, 15, 8, 13, 0x625f58);
+
+// CENTRAL COVER
+createBox(0, 1.2, -12, 12, 2.4, 2, 0x68716d);
+createBox(-12, 1, 0, 3, 2, 8, 0x5b645f);
+createBox(12, 1, 0, 3, 2, 8, 0x5b645f);
+
+// CRATES
+const cratePositions = [
+  [-7, 10], [7, 10],
+  [-15, -8], [15, -8],
+  [-7, -25], [7, -25],
+  [-30, 2], [30, 2],
+  [-30, 30], [30, 30]
+];
+
+cratePositions.forEach(([x, z], index) => {
+  const size = index % 2 === 0 ? 2.5 : 3.5;
+
+  createBox(
+    x, size / 2, z,
+    size, size, size,
+    0x826b4f
+  );
+});
+
+// BARRELS
+function createBarrel(x, z) {
+  const barrel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.65, 0.65, 1.7, 12),
+    new THREE.MeshStandardMaterial({ color: 0x394f4b })
+  );
+
+  barrel.position.set(x, 0.85, z);
+  scene.add(barrel);
+}
+
+createBarrel(-18, 5);
+createBarrel(18, 5);
+createBarrel(-34, -12);
+createBarrel(34, -12);
+
+// SIMPLE RIFLE MODEL
+const gun = new THREE.Group();
+
+const gunBody = new THREE.Mesh(
+  new THREE.BoxGeometry(0.18, 0.16, 0.55),
+  new THREE.MeshStandardMaterial({ color: 0x20282b })
+);
+
+gunBody.position.set(0.32, -0.25, -0.58);
+gun.add(gunBody);
+
+const barrel = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.035, 0.035, 0.6, 10),
+  new THREE.MeshStandardMaterial({ color: 0x555e62 })
+);
+
+barrel.rotation.x = Math.PI / 2;
+barrel.position.set(0.32, -0.19, -0.99);
+gun.add(barrel);
+
+camera.add(gun);
+
+// PLAYER CONTROLS
+const keys = new Set();
+
+let yaw = 0;
+let pitch = 0;
+let locked = false;
+let playing = false;
+
+const touchMove = { x: 0, y: 0 };
+
+const isMobile =
+  window.matchMedia('(pointer: coarse)').matches ||
+  navigator.maxTouchPoints > 0;
+
+const movePad = document.querySelector('#movePad');
+const moveKnob = document.querySelector('#moveKnob');
+const lookZone = document.querySelector('#lookZone');
+
+// CAMERA LOOK
+function updateLook(dx, dy) {
+  yaw -= dx * 0.004;
+  pitch -= dy * 0.004;
+
+  pitch = THREE.MathUtils.clamp(
+    pitch,
+    -Math.PI / 2.2,
+    Math.PI / 2.2
+  );
+
+  camera.rotation.set(pitch, yaw, 0);
+}
+
+// START GAME
+document.querySelector('#startBtn').addEventListener('click', () => {
+  if (isMobile) {
+    playing = true;
+    document.body.classList.add('playing');
+    document.querySelector('#overlay').classList.add('hidden');
+    document.querySelector('#status').textContent = 'IN BATTLE';
+  } else {
+    renderer.domElement.requestPointerLock();
+  }
+});
+
+// DESKTOP POINTER LOCK
+document.addEventListener('pointerlockchange', () => {
+  locked = document.pointerLockElement === renderer.domElement;
+
+  if (!isMobile) {
+    playing = locked;
+
+    document.body.classList.toggle('playing', locked);
+    document.querySelector('#overlay').classList.toggle('hidden', locked);
+
+    document.querySelector('#status').textContent =
+      locked ? 'IN BATTLE' : 'PAUSED';
+  }
+});
+
+// DESKTOP MOUSE
+document.addEventListener('mousemove', event => {
+  if (!locked) return;
+
+  updateLook(
+    event.movementX,
+    event.movementY
+  );
+});
+
+// KEYBOARD
+document.addEventListener('keydown', event => {
+  keys.add(event.code);
+});
+
+document.addEventListener('keyup', event => {
+  keys.delete(event.code);
+});
+
+// MOBILE JOYSTICK
+let movePointerId = null;
+const maxStick = 48;
+
+function handleJoystick(event) {
+  const rect = movePad.getBoundingClientRect();
+
+  const centerX = rect.left + rect.width / 2;
+  const centerY = rect.top + rect.height / 2;
+
+  let dx = event.clientX - centerX;
+  let dy = event.clientY - centerY;
+
+  const distance = Math.hypot(dx, dy);
+  const scale = Math.min(1, maxStick / (distance || 1));
+
+  dx *= scale;
+  dy *= scale;
+
+  touchMove.x = dx / maxStick;
+  touchMove.y = -dy / maxStick;
+
+  moveKnob.style.transform =
+    `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+}
+
+movePad.addEventListener('pointerdown', event => {
+  event.preventDefault();
+
+  movePointerId = event.pointerId;
+  movePad.setPointerCapture(event.pointerId);
+
+  handleJoystick(event);
+});
+
+movePad.addEventListener('pointermove', event => {
+  if (event.pointerId !== movePointerId) return;
+
+  handleJoystick(event);
+});
+
+function resetJoystick(event) {
+  if (event.pointerId !== movePointerId) return;
+
+  movePointerId = null;
+  touchMove.x = 0;
+  touchMove.y = 0;
+
+  moveKnob.style.transform = 'translate(-50%, -50%)';
+}
+
+movePad.addEventListener('pointerup', resetJoystick);
+movePad.addEventListener('pointercancel', resetJoystick);
+
+// MOBILE CAMERA LOOK
+let lookPointerId = null;
+let lastLookX = 0;
+let lastLookY = 0;
+
+lookZone.addEventListener('pointerdown', event => {
+  event.preventDefault();
+
+  lookPointerId = event.pointerId;
+  lastLookX = event.clientX;
+  lastLookY = event.clientY;
+
+  lookZone.setPointerCapture(event.pointerId);
+});
+
+lookZone.addEventListener('pointermove', event => {
+  if (event.pointerId !== lookPointerId) return;
+
+  const dx = event.clientX - lastLookX;
+  const dy = event.clientY - lastLookY;
+
+  lastLookX = event.clientX;
+  lastLookY = event.clientY;
+
+  updateLook(dx, dy);
+});
+
+function stopLooking(event) {
+  if (event.pointerId !== lookPointerId) return;
+
+  lookPointerId = null;
+}
+
+lookZone.addEventListener('pointerup', stopLooking);
+lookZone.addEventListener('pointercancel', stopLooking);
+
+
+// ======================================
+// COMBAT SYSTEM: FIRE, AMMO AND RELOAD
+// ======================================
+
+const magazineSize = 30;
+let ammo = 30;
+let reserveAmmo = 90;
+let kills = 0;
+let isReloading = false;
+let fireInterval = null;
+
+const ammoCounter = document.querySelector('#ammoCounter');
+const killCounter = document.querySelector('#killCounter');
+const fireButton = document.querySelector('#fireButton');
+const reloadButton = document.querySelector('#reloadButton');
+const statusElement = document.querySelector('#status');
+const crosshairElement = document.querySelector('.crosshair');
+
+function updateCombatHUD() {
+  ammoCounter.textContent = `AMMO ${ammo} / ${reserveAmmo}`;
+  killCounter.textContent = `KILLS ${kills}`;
+}
+
+updateCombatHUD();
+
+// TRAINING TARGETS
+// These are stationary practice enemies for now.
+
+const targetMeshes = [];
+const trainingBots = [];
+
+const botBodyMaterial = new THREE.MeshStandardMaterial({
+  color: 0xa83232,
+  roughness: 0.75
+});
+
+const botHeadMaterial = new THREE.MeshStandardMaterial({
+  color: 0xd5a078,
+  roughness: 0.8
+});
+
+const botLegMaterial = new THREE.MeshStandardMaterial({
+  color: 0x303943,
+  roughness: 0.9
+});
+
+function createTrainingBot(x, z, id) {
+  const group = new THREE.Group();
+  group.position.set(x, 0, z);
+
+  const bot = {
+    id,
+    group,
+    hp: 100,
+    alive: true
+  };
+
+  const torso = new THREE.Mesh(
+    new THREE.BoxGeometry(0.75, 1.05, 0.4),
+    botBodyMaterial
+  );
+
+  torso.position.y = 1.35;
+  group.add(torso);
+  torso.userData.bot = bot;
+  targetMeshes.push(torso);
+
+  const head = new THREE.Mesh(
+    new THREE.SphereGeometry(0.29, 12, 10),
+    botHeadMaterial
+  );
+
+  head.position.y = 2.08;
+  group.add(head);
+  head.userData.bot = bot;
+  head.userData.isHead = true;
+  targetMeshes.push(head);
+
+  for (const side of [-1, 1]) {
+    const leg = new THREE.Mesh(
+      new THREE.BoxGeometry(0.23, 0.75, 0.3),
+      botLegMaterial
+    );
+
+    leg.position.set(side * 0.2, 0.42, 0);
+    group.add(leg);
+    leg.userData.bot = bot;
+    targetMeshes.push(leg);
+  }
+
+  scene.add(group);
+  trainingBots.push(bot);
+}
+
+// Five practice enemies
+createTrainingBot(-12, 8, 1);
+createTrainingBot(-4, -3, 2);
+createTrainingBot(6, -9, 3);
+createTrainingBot(14, 8, 4);
+createTrainingBot(0, -24, 5);
+
+// RAYCASTING
+const shotRaycaster = new THREE.Raycaster();
+shotRaycaster.far = 80;
+const screenCenter = new THREE.Vector2(0, 0);
+
+// MUZZLE FLASH
+const muzzleFlash = new THREE.PointLight(0xffbd65, 0, 4);
+muzzleFlash.position.set(0.32, -0.19, -1.1);
+camera.add(muzzleFlash);
+
+// SHOOTING TRACER
+function showTracer(hitPoint) {
+  const start = new THREE.Vector3();
+  muzzleFlash.getWorldPosition(start);
+
+  const direction = new THREE.Vector3();
+  camera.getWorldDirection(direction);
+
+  const end = hitPoint
+    ? hitPoint.clone()
+    : start.clone().add(direction.multiplyScalar(45));
+
+  const geometry = new THREE.BufferGeometry().setFromPoints([
+    start,
+    end
+  ]);
+
+  const material = new THREE.LineBasicMaterial({
+    color: 0xffd78a
+  });
+
+  const tracer = new THREE.Line(geometry, material);
+  scene.add(tracer);
+
+  window.setTimeout(() => {
+    scene.remove(tracer);
+    geometry.dispose();
+    material.dispose();
+  }, 65);
+}
+
+// SHOOT FUNCTION
+function shoot() {
+  if (!playing || isReloading) return false;
+
+  if (ammo <= 0) {
+    statusElement.textContent = 'RELOAD';
+    return false;
+  }
+
+  ammo--;
+  updateCombatHUD();
+
+  muzzleFlash.intensity = 3;
+
+  window.setTimeout(() => {
+    muzzleFlash.intensity = 0;
+  }, 45);
+
+  camera.updateMatrixWorld(true);
+
+  shotRaycaster.setFromCamera(screenCenter, camera);
+
+  const aliveTargets = targetMeshes.filter(
+    mesh => mesh.userData.bot.alive
+  );
+
+  const hits = shotRaycaster.intersectObjects(
+    aliveTargets,
+    false
+  );
+
+  const hit = hits.length > 0 ? hits[0] : null;
+
+  showTracer(hit ? hit.point : null);
+
+  if (hit) {
+    const bot = hit.object.userData.bot;
+    const damage = hit.object.userData.isHead ? 100 : 34;
+
+    bot.hp -= damage;
+
+    crosshairElement.classList.add('hit');
+
+    window.setTimeout(() => {
+      crosshairElement.classList.remove('hit');
+    }, 100);
+
+    if (bot.hp <= 0 && bot.alive) {
+      bot.alive = false;
+      bot.group.visible = false;
+
+      kills++;
+      updateCombatHUD();
+
+      statusElement.textContent = 'ELIMINATION';
+
+      // Respawn practice target after 3 seconds
+      window.setTimeout(() => {
+        bot.hp = 100;
+        bot.alive = true;
+        bot.group.visible = true;
+      }, 3000);
+
+      window.setTimeout(() => {
+        if (playing && !isReloading) {
+          statusElement.textContent = 'IN BATTLE';
+        }
+      }, 900);
+    }
+  }
+
+  return true;
+}
+
+// AUTOMATIC FIRE WHILE HOLDING BUTTON
+function stopFiring() {
+  if (fireInterval !== null) {
+    window.clearInterval(fireInterval);
+    fireInterval = null;
+  }
+}
+
+function startFiring(event) {
+  if (event && event.cancelable) {
+    event.preventDefault();
+  }
+
+  if (fireInterval !== null) return;
+
+  if (!shoot()) return;
+
+  fireInterval = window.setInterval(() => {
+    if (!shoot()) {
+      stopFiring();
+    }
+  }, 140);
+}
+
+// MOBILE FIRE BUTTON
+fireButton.addEventListener('pointerdown', event => {
+  fireButton.setPointerCapture(event.pointerId);
+  startFiring(event);
+});
+
+fireButton.addEventListener('pointerup', stopFiring);
+fireButton.addEventListener('pointercancel', stopFiring);
+fireButton.addEventListener('lostpointercapture', stopFiring);
+
+// PC MOUSE FIRE
+document.addEventListener('mousedown', event => {
+  if (!isMobile && locked && event.button === 0) {
+    startFiring(event);
+  }
+});
+
+document.addEventListener('mouseup', stopFiring);
+
+// RELOAD FUNCTION
+function reloadWeapon() {
+  if (!playing || isReloading) return;
+  if (ammo >= magazineSize || reserveAmmo <= 0) return;
+
+  stopFiring();
+  isReloading = true;
+  statusElement.textContent = 'RELOADING';
+
+  window.setTimeout(() => {
+    const needed = magazineSize - ammo;
+    const amount = Math.min(needed, reserveAmmo);
+
+    ammo += amount;
+    reserveAmmo -= amount;
+
+    isReloading = false;
+    updateCombatHUD();
+
+    statusElement.textContent = 'IN BATTLE';
+  }, 1100);
+}
+
+// MOBILE RELOAD BUTTON
+reloadButton.addEventListener('click', reloadWeapon);
+
+// PC RELOAD KEY
+document.addEventListener('keydown', event => {
+  if (event.code === 'KeyR') {
+    reloadWeapon();
+  }
+});
+
+// STOP FIRING WHEN PAGE LOSES FOCUS
+window.addEventListener('blur', stopFiring);
+
+// GAME LOOP
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+
+  const delta = Math.min(clock.getDelta(), 0.05);
+
+  if (playing) {
+    const forward =
+      Number(keys.has('KeyW')) -
+      Number(keys.has('KeyS')) +
+      touchMove.y;
+
+    const strafe =
+      Number(keys.has('KeyD')) -
+      Number(keys.has('KeyA')) +
+      touchMove.x;
+
+    const sprint =
+      keys.has('ShiftLeft') ||
+      keys.has('ShiftRight');
+
+    const speed = sprint ? 15 : 9;
+
+    const length = Math.hypot(forward, strafe);
+
+    const f = length > 1 ? forward / length : forward;
+    const s = length > 1 ? strafe / length : strafe;
+
+    camera.position.x += (
+      Math.sin(yaw) * f + Math.cos(yaw) * s
+    ) * speed * delta;
+
+    camera.position.z += (
+      -Math.cos(yaw) * f + Math.sin(yaw) * s
+    ) * speed * delta;
+
+    camera.position.x = THREE.MathUtils.clamp(
+      camera.position.x, -46, 46
+    );
+
+    camera.position.z = THREE.MathUtils.clamp(
+      camera.position.z, -46, 46
+    );
+  }
+
+  renderer.render(scene, camera);
+}
+
+animate();
+
+// RESPONSIVE RESIZE
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
